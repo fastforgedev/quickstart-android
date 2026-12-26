@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Package (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Fastforge
+        uses: fastforgedev/actions/setup@main
+
+      - name: Package
+        id: package
+        uses: fastforgedev/actions/package@main
+        with:
+          platform: android
+          target: apk,aab
+          artifact-name: "quickstart-android-{{build_name}}-{{platform}}.{{ext}}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: dist/
+
+  publish:
+    name: Publish to GitHub Releases
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Fastforge
+        uses: fastforgedev/actions/setup@main
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-android
+          path: release-artifacts
+
+      - name: Collect artifact paths
+        id: collect
+        shell: bash
+        run: |
+          paths="$(find release-artifacts -type f | LC_ALL=C sort | paste -sd, -)"
+          printf 'paths=%s\n' "$paths" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to GitHub Releases
+        uses: fastforgedev/actions/publish@main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path: ${{ steps.collect.outputs.paths }}
+          target: github
+          app-version: ${{ github.ref_name }}
+          github-repo: ${{ github.repository }}
+          github-release-title: ${{ github.ref_name }}
+          publish-args: '{"release-tag":"${{ github.ref_name }}"}'
